@@ -11,10 +11,12 @@ import (
 // fakeTransport is an in-memory Transport that replies only after writes,
 // keyed by the written transaction id so tests are race-free.
 type fakeTransport struct {
-	mu      sync.Mutex
-	written [][]byte
-	toRead  chan []byte
-	reply   func(written []byte) ([]byte, bool)
+	mu       sync.Mutex
+	written  [][]byte
+	toRead   chan []byte
+	reply    func(written []byte) ([]byte, bool)
+	writeErr error
+	closeErr error
 }
 
 func newFakeTransport() *fakeTransport {
@@ -22,6 +24,9 @@ func newFakeTransport() *fakeTransport {
 }
 
 func (f *fakeTransport) WriteMessage(b []byte) error {
+	if f.writeErr != nil {
+		return f.writeErr
+	}
 	cp := append([]byte(nil), b...)
 	f.mu.Lock()
 	f.written = append(f.written, cp)
@@ -41,7 +46,7 @@ func (f *fakeTransport) ReadMessage() ([]byte, error) {
 }
 
 func (f *fakeTransport) Close() error {
-	return nil
+	return f.closeErr
 }
 
 func openDoneMsg(tx uint32) []byte {
@@ -257,6 +262,22 @@ func TestNewDeviceExportedConstructor(t *testing.T) {
 	d := NewDevice(ft)
 	if d == nil {
 		t.Fatal("NewDevice returned nil")
+	}
+}
+
+func TestDeviceClosePropagatesWriteAndTransportErrors(t *testing.T) {
+	writeErr := errors.New("write close failed")
+	closeErr := errors.New("transport close failed")
+	ft := newFakeTransport()
+	ft.writeErr = writeErr
+	ft.closeErr = closeErr
+
+	err := newDevice(ft).Close()
+	if !errors.Is(err, writeErr) {
+		t.Fatalf("Close() error = %v, want write error", err)
+	}
+	if !errors.Is(err, closeErr) {
+		t.Fatalf("Close() error = %v, want transport close error", err)
 	}
 }
 

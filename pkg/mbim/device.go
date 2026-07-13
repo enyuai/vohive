@@ -2,6 +2,7 @@ package mbim
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -288,6 +289,13 @@ func (d *Device) Close() error {
 
 	d.writeMu.Lock()
 	defer d.writeMu.Unlock()
-	_ = d.tr.WriteMessage(encodeClose(tx))
-	return d.tr.Close()
+	writeErr := d.tr.WriteMessage(encodeClose(tx))
+	closeErr := d.tr.Close()
+	if writeErr != nil {
+		writeErr = fmt.Errorf("mbim: send CLOSE: %w", writeErr)
+	}
+	if closeErr != nil {
+		closeErr = fmt.Errorf("mbim: close transport: %w", closeErr)
+	}
+	return errors.Join(writeErr, closeErr)
 }

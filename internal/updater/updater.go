@@ -58,13 +58,9 @@ func CheckUpdate() (*UpdateInfo, error) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("github api returned status: %d", resp.StatusCode)
-	}
-
-	var release Release
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
-		return nil, fmt.Errorf("decode response failed: %w", err)
+	release, err := decodeReleaseResponse(resp)
+	if err != nil {
+		return nil, err
 	}
 
 	currentVersion := global.Version
@@ -114,9 +110,9 @@ func ApplyUpdate() error {
 	}
 	defer resp.Body.Close()
 
-	var release Release
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
-		return fmt.Errorf("failed to decode release info: %w", err)
+	release, err := decodeReleaseResponse(resp)
+	if err != nil {
+		return fmt.Errorf("failed to fetch release info: %w", err)
 	}
 
 	// 拼接对应的 asset name。例如: vohive_v1.0.0_linux_amd64
@@ -171,11 +167,26 @@ func ApplyUpdate() error {
 		time.Sleep(2 * time.Second)
 		logger.Info("进程发出关闭信号以应用更新")
 		if process, err := os.FindProcess(os.Getpid()); err == nil {
-			process.Signal(syscall.SIGTERM)
+			if err := process.Signal(syscall.SIGTERM); err != nil {
+				logger.Error("发送更新重启信号失败，强制退出", "err", err)
+				os.Exit(0)
+			}
 		} else {
+			logger.Error("查找当前进程失败，强制退出", "err", err)
 			os.Exit(0)
 		}
 	}()
 
 	return nil
+}
+
+func decodeReleaseResponse(resp *http.Response) (Release, error) {
+	if resp.StatusCode != http.StatusOK {
+		return Release{}, fmt.Errorf("github api returned status: %d", resp.StatusCode)
+	}
+	var release Release
+	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+		return Release{}, fmt.Errorf("decode response failed: %w", err)
+	}
+	return release, nil
 }

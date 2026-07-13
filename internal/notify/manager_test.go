@@ -2,6 +2,7 @@ package notify
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,9 +16,10 @@ import (
 )
 
 type captureChannel struct {
-	mu    sync.Mutex
-	msgs  []string
-	calls []NotificationContext
+	mu       sync.Mutex
+	msgs     []string
+	calls    []NotificationContext
+	closeErr error
 }
 
 func (c *captureChannel) Name() string { return "capture" }
@@ -39,7 +41,7 @@ func (c *captureChannel) SendWithContext(ctx NotificationContext) error {
 
 func (c *captureChannel) RegisterCommand(_ string, _ CommandHandler) {}
 func (c *captureChannel) Start() error                               { return nil }
-func (c *captureChannel) Close() error                               { return nil }
+func (c *captureChannel) Close() error                               { return c.closeErr }
 
 func (c *captureChannel) Last() string {
 	c.mu.Lock()
@@ -96,6 +98,19 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("condition not met within %s", timeout)
+}
+
+func TestManagerClosePropagatesChannelErrors(t *testing.T) {
+	closeErr := errors.New("close failed")
+	m := &Manager{channels: []Channel{
+		&captureChannel{},
+		&captureChannel{closeErr: closeErr},
+	}}
+
+	err := m.Close()
+	if !errors.Is(err, closeErr) {
+		t.Fatalf("Close() error = %v, want channel close error", err)
+	}
 }
 
 func TestManagerNotifyEventsToWebhookWithTemplate(t *testing.T) {

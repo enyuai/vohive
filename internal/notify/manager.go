@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -61,8 +62,15 @@ func NewManager(cfg *config.Config, pool *device.Pool) (*Manager, error) {
 }
 
 // initChannels 根据配置创建并启动所有通知渠道
-func (m *Manager) initChannels(cfg *config.Config) error {
+func (m *Manager) initChannels(cfg *config.Config) (retErr error) {
 	m.channels = nil
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		retErr = errors.Join(retErr, m.Close())
+		m.channels = nil
+	}()
 
 	// Telegram 渠道
 	if cfg.Telegram.Enabled {
@@ -228,23 +236,28 @@ func (m *Manager) registerCommands() {
 }
 
 // Close 关闭所有通知渠道
-func (m *Manager) Close() {
+func (m *Manager) Close() error {
 	if m.superviseCancel != nil {
 		m.superviseCancel()
+		m.superviseCancel = nil
 	}
+	var closeErrs []error
 	for _, ch := range m.channels {
-		_ = ch.Close()
+		if err := ch.Close(); err != nil {
+			closeErrs = append(closeErrs, fmt.Errorf("关闭通知渠道 %s: %w", ch.Name(), err))
+		}
 	}
+	return errors.Join(closeErrs...)
 }
 
 // UpdateConfig 重新加载通知配置（热更新）
 func (m *Manager) UpdateConfig(cfg *config.Config) error {
 	// 关闭现有渠道
-	m.Close()
+	closeErr := m.Close()
 	m.channels = nil
 
 	// 重新初始化所有渠道
-	return m.initChannels(cfg)
+	return errors.Join(closeErr, m.initChannels(cfg))
 }
 
 // NotifySMS 实现 device.Notifier 接口 — 收到短信通知

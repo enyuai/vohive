@@ -1,6 +1,8 @@
 package logger
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,7 +198,7 @@ func filterDeviceFields(fields []zapcore.Field) []zapcore.Field {
 	return out
 }
 
-func Setup(cfg LogConfig) {
+func Setup(cfg LogConfig) error {
 	consoleEncoderConfig := zap.NewDevelopmentEncoderConfig()
 	consoleEncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout("[2006-01-02 15:04:05]")
 	consoleEncoderConfig.EncodeLevel = fixedWidthColorLevelEncoder
@@ -232,7 +234,10 @@ func Setup(cfg LogConfig) {
 	}
 
 	// 确保日志目录存在
-	_ = os.MkdirAll(filepath.Dir(cfg.Filename), 0755)
+	var setupErr error
+	if err := os.MkdirAll(filepath.Dir(cfg.Filename), 0o755); err != nil {
+		setupErr = fmt.Errorf("create log directory: %w", err)
+	}
 
 	// 提取后缀来生成如 logs/app-%Y-%m-%d.log 的模式
 	ext := filepath.Ext(cfg.Filename) // 比如 .log
@@ -251,6 +256,7 @@ func Setup(cfg LogConfig) {
 	if err != nil {
 		// 降级到普通的 stdout 控制台如果初始化 rotatelogs 失败
 		fileWriter = zapcore.AddSync(os.Stdout)
+		setupErr = errors.Join(setupErr, fmt.Errorf("initialize rotating log file: %w", err))
 	} else {
 		fileWriter = zapcore.AddSync(rl)
 	}
@@ -273,6 +279,7 @@ func Setup(cfg LogConfig) {
 	Log = log
 	Sugar = sugar
 	logMu.Unlock()
+	return setupErr
 }
 
 func getLogLevel(debug bool) zapcore.LevelEnabler {
