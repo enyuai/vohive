@@ -83,6 +83,12 @@ type Server struct {
 	httpSrvMu sync.Mutex
 	httpSrv   *http.Server
 
+	// sessionSecret 是进程启动时随机生成的会话签名密钥。会话令牌使用
+	// sessionSecret 与当前 Web 密码共同派生的 HMAC 密钥签名，这样即使
+	// 操作者使用了弱口令/默认口令（如 admin），攻击者也无法离线伪造有效
+	// 令牌绕过登录限流；同时修改密码仍会使既有会话失效。
+	sessionSecret []byte
+
 	loginMu       sync.Mutex
 	loginAttempts map[string]loginAttempt
 
@@ -122,7 +128,34 @@ func New(cfg *config.Config, pool *device.Pool, fs http.FileSystem, proxyMgr *se
 		shutdownCh:    make(chan struct{}),
 	}
 
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		logger.Error("生成会话签名密钥失败", "err", err)
+	} else {
+		s.sessionSecret = secret
+	}
+
+	warnWeakWebCredentials(cfg.Web)
+
 	return s
+}
+
+// warnWeakWebCredentials 在检测到默认/弱 Web 凭据时输出醒目告警。
+// 默认口令会同时暴露管理后台以及底层代理/短信/eSIM 能力，因此必须提醒
+// 操作者尽快修改。
+func warnWeakWebCredentials(web config.WebConfig) {
+	username := strings.TrimSpace(web.Username)
+	password := strings.TrimSpace(web.Password)
+	// 已哈希（bcrypt）的口令视为已被操作者自定义，跳过告警。
+	if strings.HasPrefix(password, "$2a$") || strings.HasPrefix(password, "$2b$") {
+		return
+	}
+	switch {
+	case password == "":
+		logger.Warn("安全告警: Web 登录口令为空，任何人都可访问管理后台，请立即在设置中修改。")
+	case password == "admin", username == password:
+		logger.Warn("安全告警: 正在使用默认/弱 Web 登录口令，请立即在设置中修改为强口令。", "username", username)
+	}
 }
 
 func (s *Server) smsRateLimiter() *smsRateLimiter {
@@ -153,11 +186,21 @@ func checkPassword(stored, input string) bool {
 	return subtle.ConstantTimeCompare([]byte(stored), []byte(input)) == 1
 }
 
+// sessionSigningKey 派生会话令牌的 HMAC 密钥。密钥同时绑定进程随机密钥
+// (sessionSecret) 与当前 Web 密码：前者确保弱/默认口令下也无法离线伪造令牌，
+// 后者确保修改密码后既有会话立即失效。
+func (s *Server) sessionSigningKey() []byte {
+	key := make([]byte, 0, len(s.sessionSecret)+len(s.auth.Password))
+	key = append(key, s.sessionSecret...)
+	key = append(key, []byte(s.auth.Password)...)
+	return key
+}
+
 func (s *Server) issueSessionToken() (string, time.Time, error) {
 	exp := time.Now().Add(30 * 24 * time.Hour) // 有效期 30 天
 	expStr := strconv.FormatInt(exp.Unix(), 10)
 
-	h := hmac.New(sha256.New, []byte(s.auth.Password))
+	h := hmac.New(sha256.New, s.sessionSigningKey())
 	h.Write([]byte(expStr))
 	sig := hex.EncodeToString(h.Sum(nil))
 
@@ -1699,7 +1742,7 @@ func (s *Server) isSessionTokenValid(token string, now time.Time) bool {
 		return false
 	}
 
-	h := hmac.New(sha256.New, []byte(s.auth.Password))
+	h := hmac.New(sha256.New, s.sessionSigningKey())
 	h.Write([]byte(expStr))
 	expectedSig := hex.EncodeToString(h.Sum(nil))
 
