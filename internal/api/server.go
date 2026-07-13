@@ -481,7 +481,7 @@ func (s *Server) handleListDevices(c *gin.Context) {
 // handleDeviceRescan 手动触发设备重新扫描
 func (s *Server) handleDeviceRescan(c *gin.Context) {
 	if s.pool == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "message": "服务未就绪"})
+		respondError(c, http.StatusServiceUnavailable, "服务未就绪")
 		return
 	}
 
@@ -792,14 +792,14 @@ func (s *Server) handleRotate(c *gin.Context) {
 		if len(workers) == 1 {
 			deviceID = workers[0].ID
 		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "存在多个设备时必须指定 device_id"})
+			respondError(c, http.StatusBadRequest, "存在多个设备时必须指定 device_id")
 			return
 		}
 	}
 
 	worker := s.pool.GetWorker(deviceID)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 	nc := worker.NetworkController()
@@ -848,20 +848,20 @@ func (s *Server) handleDeviceMgmtStartNetwork(c *gin.Context) {
 	deviceID := deviceIDParam(c)
 	worker := s.pool.GetWorker(deviceID)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 	nc := worker.NetworkController()
 	if nc == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备不支持网络控制"})
+		respondError(c, http.StatusBadRequest, "当前设备不支持网络控制")
 		return
 	}
 	if s.pool.IsVoWiFiActive(deviceID) {
-		c.JSON(http.StatusConflict, gin.H{"status": "error", "message": "VoWiFi 运行中，无法启动数据网络"})
+		respondError(c, http.StatusConflict, "VoWiFi 运行中，无法启动数据网络")
 		return
 	}
 	if err := worker.StartNetwork(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "启动数据网络失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "启动数据网络失败: "+err.Error())
 		return
 	}
 	go func() { _ = worker.RefreshRuntime(nil, "start_network") }()
@@ -881,16 +881,16 @@ func (s *Server) handleDeviceMgmtStopNetwork(c *gin.Context) {
 	deviceID := deviceIDParam(c)
 	worker := s.pool.GetWorker(deviceID)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 	nc := worker.NetworkController()
 	if nc == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备不支持网络控制"})
+		respondError(c, http.StatusBadRequest, "当前设备不支持网络控制")
 		return
 	}
 	if err := worker.StopNetwork(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "停止数据网络失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "停止数据网络失败: "+err.Error())
 		return
 	}
 	go func() { _ = worker.RefreshRuntime(nil, "stop_network") }()
@@ -965,7 +965,7 @@ func (s *Server) handleSendSMS(c *gin.Context) {
 
 	var req SendSMSRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "参数错误: "+err.Error())
 		return
 	}
 
@@ -973,7 +973,7 @@ func (s *Server) handleSendSMS(c *gin.Context) {
 	imsi := strings.TrimSpace(req.IMSI)
 	encoding, err := smscodec.NormalizeSMSEncoding(req.Encoding)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "短信编码参数错误: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "短信编码参数错误: "+err.Error())
 		return
 	}
 	sendOpts := smscodec.SubmitOptions{Encoding: encoding}
@@ -1006,7 +1006,7 @@ func (s *Server) handleSendSMS(c *gin.Context) {
 		} else if imsi != "" {
 			msg = "未找到匹配 IMSI 的设备: " + imsi
 		}
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": msg})
+		respondError(c, http.StatusNotFound, msg)
 		return
 	}
 
@@ -1090,11 +1090,11 @@ func (s *Server) handleSendSMS(c *gin.Context) {
 func (s *Server) handleSMSDelivery(c *gin.Context) {
 	messageID := strings.TrimSpace(c.Param("message_id"))
 	if messageID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "message_id 不能为空"})
+		respondError(c, http.StatusBadRequest, "message_id 不能为空")
 		return
 	}
 	if s.pool == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "message": "服务未就绪"})
+		respondError(c, http.StatusServiceUnavailable, "服务未就绪")
 		return
 	}
 	services := s.pool.GetAllVoWiFiApps()
@@ -1109,19 +1109,19 @@ func (s *Server) handleSMSDelivery(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "delivery": status})
 		return
 	}
-	c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "未找到对应短信投递记录"})
+	respondError(c, http.StatusNotFound, "未找到对应短信投递记录")
 }
 
 // handleVoWiFiEnable 为指定设备启用 VoWiFi
 func (s *Server) handleVoWiFiEnable(c *gin.Context) {
 	deviceID := deviceIDParam(c)
 	if deviceID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "请指定设备 ID"})
+		respondError(c, http.StatusBadRequest, "请指定设备 ID")
 		return
 	}
 
 	if s.pool == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "message": "服务未就绪"})
+		respondError(c, http.StatusServiceUnavailable, "服务未就绪")
 		return
 	}
 
@@ -1146,7 +1146,7 @@ func (s *Server) handleVoWiFiDisable(c *gin.Context) {
 	deviceID := deviceIDParam(c)
 
 	if s.pool == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "message": "服务未就绪"})
+		respondError(c, http.StatusServiceUnavailable, "服务未就绪")
 		return
 	}
 
@@ -1171,7 +1171,7 @@ func (s *Server) handleStatusDetail(c *gin.Context) {
 	deviceID := deviceIDParam(c)
 	worker := s.pool.GetWorker(deviceID)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 
@@ -1293,7 +1293,7 @@ func (s *Server) handleGetSMSContacts(c *gin.Context) {
 	if strings.TrimSpace(deviceID) != "" {
 		resolved, status, msg := s.resolveSMSICCID(deviceID, imsi)
 		if status != 0 {
-			c.JSON(status, gin.H{"status": "error", "message": msg})
+			respondError(c, status, msg)
 			return
 		}
 		iccid = resolved
@@ -1307,7 +1307,7 @@ func (s *Server) handleGetSMSContacts(c *gin.Context) {
 		contacts, err = db.GetSMSContacts(limit, beforeTs, beforePeer)
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "查询数据库失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "查询数据库失败: "+err.Error())
 		return
 	}
 
@@ -1368,7 +1368,7 @@ func (s *Server) handleGetSMSThread(c *gin.Context) {
 	imsi := c.Query("imsi")
 	peer := strings.TrimSpace(c.Query("peer"))
 	if peer == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "缺少 peer 参数"})
+		respondError(c, http.StatusBadRequest, "缺少 peer 参数")
 		return
 	}
 
@@ -1394,7 +1394,7 @@ func (s *Server) handleGetSMSThread(c *gin.Context) {
 	if strings.TrimSpace(deviceID) != "" || strings.TrimSpace(imsi) != "" {
 		resolved, status, msg := s.resolveSMSICCID(deviceID, imsi)
 		if status != 0 {
-			c.JSON(status, gin.H{"status": "error", "message": msg})
+			respondError(c, status, msg)
 			return
 		}
 		iccid = resolved
@@ -1402,7 +1402,7 @@ func (s *Server) handleGetSMSThread(c *gin.Context) {
 
 	list, err := db.GetSMSByICCIDAndPeer(iccid, peer, limit, beforeTs, beforeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "查询数据库失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "查询数据库失败: "+err.Error())
 		return
 	}
 
@@ -1443,17 +1443,17 @@ func (s *Server) handleGetSMSThread(c *gin.Context) {
 func (s *Server) handleDeleteSMSMessage(c *gin.Context) {
 	id64, err := strconv.ParseUint(strings.TrimSpace(c.Param("id")), 10, 64)
 	if err != nil || id64 == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "无效的短信 id"})
+		respondError(c, http.StatusBadRequest, "无效的短信 id")
 		return
 	}
 
 	threadEmpty, imsi, peer, err := db.DeleteSMSByID(uint(id64))
 	if err != nil {
 		if errors.Is(err, db.ErrSMSNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "短信不存在"})
+			respondError(c, http.StatusNotFound, "短信不存在")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "删除短信失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "删除短信失败: "+err.Error())
 		return
 	}
 
@@ -1470,23 +1470,23 @@ func (s *Server) handleDeleteSMSThread(c *gin.Context) {
 	imsi := c.Query("imsi")
 	peer := strings.TrimSpace(c.Query("peer"))
 	if peer == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "缺少 peer 参数"})
+		respondError(c, http.StatusBadRequest, "缺少 peer 参数")
 		return
 	}
 
 	resolved, status, msg := s.resolveSMSICCID(deviceID, imsi)
 	if status != 0 {
-		c.JSON(status, gin.H{"status": "error", "message": msg})
+		respondError(c, status, msg)
 		return
 	}
 
 	deleted, err := db.DeleteSMSByICCIDAndPeer(resolved, peer)
 	if err != nil {
 		if errors.Is(err, db.ErrSMSNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "短信会话不存在"})
+			respondError(c, http.StatusNotFound, "短信会话不存在")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "删除短信会话失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "删除短信会话失败: "+err.Error())
 		return
 	}
 
@@ -1506,7 +1506,7 @@ func (s *Server) handleLogin(c *gin.Context) {
 		Password string `json:"password"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 
@@ -1559,7 +1559,7 @@ func (s *Server) handleChangePassword(c *gin.Context) {
 		ConfirmPassword string `json:"confirm_password"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 
@@ -1753,7 +1753,7 @@ func (s *Server) handleStatic(c *gin.Context) {
 
 	// 如果是 API 请求但未匹配到路由，返回 404
 	if strings.HasPrefix(requestPath, "/api") {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "API 不存在"})
+		respondError(c, http.StatusNotFound, "API 不存在")
 		return
 	}
 
