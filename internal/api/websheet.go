@@ -84,7 +84,7 @@ func (s *Server) handleWebsheetCallback(c *gin.Context) {
 	if isTerminalWebsheetCallback(callback) {
 		session.Done()
 	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	respondOK(c)
 }
 
 func isTerminalWebsheetCallback(callback websheet.Callback) bool {
@@ -114,7 +114,7 @@ func (s *Server) handleWebsheetDone(c *gin.Context) {
 	if s.websheets != nil {
 		s.websheets.Delete(c.Param("id"))
 	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	respondOK(c)
 }
 
 func respondWebsheetError(c *gin.Context, err error) {

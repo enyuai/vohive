@@ -784,7 +784,7 @@ func (s *Server) handleDeviceMgmtRefreshInfo(c *gin.Context) {
 	id := deviceIDParam(c)
 	worker := s.pool.GetWorker(id)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到或未运行"})
+		respondError(c, http.StatusNotFound, "设备未找到或未运行")
 		return
 	}
 
@@ -960,16 +960,16 @@ func overviewDetailLiveRefreshRequested(c *gin.Context) bool {
 func (s *Server) handleDeviceMgmtGetDeviceConfig(c *gin.Context) {
 	id := deviceIDParam(c)
 	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 	md, err := config.GetDeviceByID(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "读取设备配置失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "读取设备配置失败: "+err.Error())
 		return
 	}
 	if md == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 	cfgDTO := deviceConfigToDTO(*md)
@@ -1307,21 +1307,21 @@ func (s *Server) handleDeviceMgmtUpdateDevice(c *gin.Context) {
 	id := deviceIDParam(c)
 	var req updateDeviceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 	if strings.TrimSpace(req.Config.ID) != "" && strings.TrimSpace(req.Config.ID) != id {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "不支持修改设备 ID"})
+		respondError(c, http.StatusBadRequest, "不支持修改设备 ID")
 		return
 	}
 
 	oldMD, err := config.GetDeviceByID(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "读取设备配置失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "读取设备配置失败: "+err.Error())
 		return
 	}
 	if oldMD == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 
@@ -1329,7 +1329,7 @@ func (s *Server) handleDeviceMgmtUpdateDevice(c *gin.Context) {
 	newCfg := deviceConfigFromDTOWithBase(req.Config, oldMD)
 	newCfg, forcedWarning := normalizeManagedDeviceConfig(newCfg)
 	if err := validateManagedNetworkConfig(newCfg); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if conflict := detectDeviceBindingConflict(newCfg, id); conflict != nil {
@@ -1358,7 +1358,7 @@ func (s *Server) handleDeviceMgmtUpdateDevice(c *gin.Context) {
 	requiresRestart := deviceConfigRequiresRestart(oldCfg, newCfg)
 	if err := config.UpdateDeviceInFile(s.configPath, newCfg.ID, newCfg); err != nil {
 		logger.Error("写入设备配置失败", "err", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "写入配置失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "写入配置失败: "+err.Error())
 		return
 	}
 
@@ -1425,28 +1425,28 @@ func (s *Server) handleDeviceMgmtDeleteDevice(c *gin.Context) {
 
 	existing, err := config.GetDeviceByID(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "读取设备配置失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "读取设备配置失败: "+err.Error())
 		return
 	}
 	if existing == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到: " + id})
+		respondError(c, http.StatusNotFound, "设备未找到: "+id)
 		return
 	}
 
 	if err := s.pool.RemoveWorker(id); err != nil {
 		logger.Warn("删除设备配置前停止运行时设备失败", "device_id", id, "err", err)
 		if !strings.Contains(err.Error(), "设备未找到") {
-			c.JSON(http.StatusConflict, gin.H{"status": "error", "message": "设备正在停止，请稍后重试: " + err.Error()})
+			respondError(c, http.StatusConflict, "设备正在停止，请稍后重试: "+err.Error())
 			return
 		}
 	}
 
 	if err := config.DeleteDeviceInFile(s.configPath, id); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusNotFound, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	respondOK(c)
 }
 
 type addDeviceRequest struct {
@@ -1476,23 +1476,23 @@ func validateFreeDeviceConfigLimit(devices []config.DeviceConfig) error {
 func (s *Server) handleDeviceMgmtAddDevice(c *gin.Context) {
 	var req addDeviceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 	newCfg := deviceConfigFromDTO(req.Config)
 	newCfg = deviceConfigForAdd(newCfg)
 	newCfg, forcedWarning := normalizeManagedDeviceConfig(newCfg)
 	if strings.TrimSpace(newCfg.ID) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "必须填写 id"})
+		respondError(c, http.StatusBadRequest, "必须填写 id")
 		return
 	}
 	if err := validateManagedNetworkConfig(newCfg); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	if existing, err := config.GetDeviceByID(newCfg.ID); err == nil && existing != nil {
-		c.JSON(http.StatusConflict, gin.H{"status": "error", "message": "设备 ID 已存在"})
+		respondError(c, http.StatusConflict, "设备 ID 已存在")
 		return
 	}
 	if conflict := detectDeviceBindingConflict(newCfg, ""); conflict != nil {
@@ -1503,7 +1503,7 @@ func (s *Server) handleDeviceMgmtAddDevice(c *gin.Context) {
 		return
 	}
 	if err := validateFreeDeviceConfigLimit(config.ListDevices()); err != nil {
-		c.JSON(http.StatusConflict, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusConflict, err.Error())
 		return
 	}
 	// MBIM 设备使用 MBIM DeviceCaps 探测 IMEI，非 MBIM 设备使用 QMI 探测
@@ -1516,7 +1516,7 @@ func (s *Server) handleDeviceMgmtAddDevice(c *gin.Context) {
 	} else {
 		enrichedCfg, imeiErr := ensureAddDeviceIMEI(newCfg, probeIMEIForAddFn)
 		if imeiErr != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": imeiErr.Error()})
+			respondError(c, http.StatusBadRequest, imeiErr.Error())
 			return
 		}
 		newCfg = enrichedCfg
@@ -1524,7 +1524,7 @@ func (s *Server) handleDeviceMgmtAddDevice(c *gin.Context) {
 
 	if err := config.AddDeviceInFile(s.configPath, newCfg); err != nil {
 		logger.Error("写入新设备配置失败", "err", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "写入配置失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "写入配置失败: "+err.Error())
 		return
 	}
 
@@ -1584,22 +1584,22 @@ func (s *Server) handleDeviceMgmtExecuteAT(c *gin.Context) {
 	id := deviceIDParam(c)
 	var req executeATRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 	cmd := strings.TrimSpace(req.Cmd)
 	if cmd == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "cmd 不能为空"})
+		respondError(c, http.StatusBadRequest, "cmd 不能为空")
 		return
 	}
 	if len(cmd) > 512 {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "cmd 过长"})
+		respondError(c, http.StatusBadRequest, "cmd 过长")
 		return
 	}
 
 	worker := s.pool.GetWorker(id)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到或未运行"})
+		respondError(c, http.StatusNotFound, "设备未找到或未运行")
 		return
 	}
 
@@ -1614,7 +1614,7 @@ func (s *Server) handleDeviceMgmtExecuteAT(c *gin.Context) {
 	if worker.Backend != nil && isTransientATBackend(worker.Backend.Mode()) {
 		resp, err := executeManualATOnPort(manualATPortForWorker(worker), cmd, timeout)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+			respondError(c, http.StatusInternalServerError, err.Error())
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "response": resp})
@@ -1622,20 +1622,20 @@ func (s *Server) handleDeviceMgmtExecuteAT(c *gin.Context) {
 	}
 
 	if worker.Modem == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备没有可用 AT 管理器"})
+		respondError(c, http.StatusBadRequest, "当前设备没有可用 AT 管理器")
 		return
 	}
 	if !worker.Modem.HasATPort() {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备没有可用 AT 端口"})
+		respondError(c, http.StatusBadRequest, "当前设备没有可用 AT 端口")
 		return
 	}
 	if !worker.Modem.CanExecuteAT() {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "AT 管理器未启动或不可用"})
+		respondError(c, http.StatusBadRequest, "AT 管理器未启动或不可用")
 		return
 	}
 	resp, err := worker.Modem.ExecuteAT(cmd, timeout)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "response": resp})
@@ -1653,23 +1653,23 @@ func (s *Server) handleDeviceMgmtSetUSBNetMode(c *gin.Context) {
 	id := deviceIDParam(c)
 	var req setUSBNetModeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 
 	worker := s.pool.GetWorker(id)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到或未运行"})
+		respondError(c, http.StatusNotFound, "设备未找到或未运行")
 		return
 	}
 
 	if worker.Modem == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备为纯 QMI 模式，不支持 USBNET 模式设置"})
+		respondError(c, http.StatusBadRequest, "当前设备为纯 QMI 模式，不支持 USBNET 模式设置")
 		return
 	}
 	if err := worker.Modem.SetUSBNetMode(req.Mode); err != nil {
 		logger.Error("设置 USBNET 模式失败", "device", id, "err", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "设置模式失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "设置模式失败: "+err.Error())
 		return
 	}
 
@@ -2182,19 +2182,19 @@ func (s *Server) handleDeviceMgmtExecuteUSSD(c *gin.Context) {
 	id := deviceIDParam(c)
 	var req executeUSSDRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "参数错误: "+err.Error())
 		return
 	}
 
 	cmd := strings.TrimSpace(req.Command)
 	if cmd == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "command 不能为空"})
+		respondError(c, http.StatusBadRequest, "command 不能为空")
 		return
 	}
 
 	worker := s.pool.GetWorker(id)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 
@@ -2222,7 +2222,7 @@ func (s *Server) handleDeviceMgmtExecuteUSSD(c *gin.Context) {
 	// 回退到 CS 域 USSD
 	provider, ok := worker.Backend.(backend.USSDProvider)
 	if !ok || provider == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备后端不支持 USSD"})
+		respondError(c, http.StatusBadRequest, "当前设备后端不支持 USSD")
 		return
 	}
 	resp, err := provider.ExecuteUSSD(c.Request.Context(), cmd, timeout)
@@ -2245,13 +2245,13 @@ func (s *Server) handleDeviceMgmtContinueUSSD(c *gin.Context) {
 	id := deviceIDParam(c)
 	var req continueUSSDRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "参数错误: "+err.Error())
 		return
 	}
 
 	input := strings.TrimSpace(req.Input)
 	if input == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "input 不能为空"})
+		respondError(c, http.StatusBadRequest, "input 不能为空")
 		return
 	}
 
@@ -2266,12 +2266,12 @@ func (s *Server) handleDeviceMgmtContinueUSSD(c *gin.Context) {
 	if !s.pool.IsVoWiFiActive(id) {
 		worker := s.pool.GetWorker(id)
 		if worker == nil {
-			c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+			respondError(c, http.StatusNotFound, "设备未找到")
 			return
 		}
 		provider, ok := worker.Backend.(backend.USSDContinueProvider)
 		if !ok || provider == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备后端不支持多轮 USSD"})
+			respondError(c, http.StatusBadRequest, "当前设备后端不支持多轮 USSD")
 			return
 		}
 		resp, err := provider.ContinueUSSD(c.Request.Context(), input, timeout)
@@ -2288,7 +2288,7 @@ func (s *Server) handleDeviceMgmtContinueUSSD(c *gin.Context) {
 	defer cancel()
 	resp, err := s.pool.ContinueVoWiFiUSSD(ctx, id, req.SessionID, input)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "result": resp, "channel": "vowifi"})
@@ -2310,16 +2310,16 @@ func (s *Server) handleDeviceMgmtCancelUSSD(c *gin.Context) {
 	if !s.pool.IsVoWiFiActive(id) {
 		worker := s.pool.GetWorker(id)
 		if worker == nil {
-			c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+			respondError(c, http.StatusNotFound, "设备未找到")
 			return
 		}
 		provider, ok := worker.Backend.(backend.USSDProvider)
 		if !ok || provider == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "当前设备后端不支持 USSD 取消"})
+			respondError(c, http.StatusBadRequest, "当前设备后端不支持 USSD 取消")
 			return
 		}
 		if err := provider.CancelUSSD(c.Request.Context()); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+			respondError(c, http.StatusInternalServerError, err.Error())
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "USSD 会话已取消", "channel": "cs"})
@@ -2327,7 +2327,7 @@ func (s *Server) handleDeviceMgmtCancelUSSD(c *gin.Context) {
 	}
 
 	if err := s.pool.CancelVoWiFiUSSD(c.Request.Context(), id, req.SessionID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "USSD 会话已取消"})
@@ -2343,33 +2343,33 @@ func markCSUSSDSession(resp *backend.USSDResult) {
 func (s *Server) handleDeviceMgmtSetFlightMode(c *gin.Context) {
 	id := deviceIDParam(c)
 	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 
 	if s.pool == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "message": "服务未就绪"})
+		respondError(c, http.StatusServiceUnavailable, "服务未就绪")
 		return
 	}
 
 	var req setFlightModeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数错误"})
+		respondError(c, http.StatusBadRequest, "参数错误")
 		return
 	}
 
 	worker := s.pool.GetWorker(id)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到或未运行"})
+		respondError(c, http.StatusNotFound, "设备未找到或未运行")
 		return
 	}
 	if s.pool.IsESIMSwitching(id) {
-		c.JSON(http.StatusConflict, gin.H{"status": "error", "message": "设备正在切卡，请稍后再切换飞行模式"})
+		respondError(c, http.StatusConflict, "设备正在切卡，请稍后再切换飞行模式")
 		return
 	}
 
 	if s.pool.IsVoWiFiActive(id) {
-		c.JSON(http.StatusConflict, gin.H{"status": "error", "message": "VoWiFi 正在接管飞行模式，请先停用或退出 VoWiFi"})
+		respondError(c, http.StatusConflict, "VoWiFi 正在接管飞行模式，请先停用或退出 VoWiFi")
 		return
 	}
 
@@ -2391,7 +2391,7 @@ func (s *Server) handleDeviceMgmtSetFlightMode(c *gin.Context) {
 
 	operatingMode, flightMode, err := setWorkerFlightMode(c.Request.Context(), worker, flightModeEnabled)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "切换飞行模式失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "切换飞行模式失败: "+err.Error())
 		return
 	}
 	go func(disabled bool) {
@@ -2425,12 +2425,12 @@ func (s *Server) handleDeviceMgmtReboot(c *gin.Context) {
 
 	worker := s.pool.GetWorker(id)
 	if worker == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备未找到"})
+		respondError(c, http.StatusNotFound, "设备未找到")
 		return
 	}
 
 	if err := validateRebootWorkerIdentity(c.Request.Context(), worker); err != nil {
-		c.JSON(http.StatusConflict, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusConflict, err.Error())
 		return
 	}
 
@@ -2455,14 +2455,14 @@ func (s *Server) handleDeviceMgmtReboot(c *gin.Context) {
 	// QMI 模式设备的主路径；AT 模式设备在 AT 端口不可用/发送失败时的降级路径
 	if !rebootSent && worker.Backend != nil {
 		if err := worker.Backend.Reboot(c.Request.Context()); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "重启指令失败: " + err.Error()})
+			respondError(c, http.StatusInternalServerError, "重启指令失败: "+err.Error())
 			return
 		}
 		rebootSent = true
 	}
 
 	if !rebootSent {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "无法发送重启指令，无可用通道"})
+		respondError(c, http.StatusInternalServerError, "无法发送重启指令，无可用通道")
 		return
 	}
 
@@ -2501,19 +2501,19 @@ func (s *Server) handleDeviceMgmtReconnectVoWiFi(c *gin.Context) {
 	// 验证设备存在（硬件/传输配置仍在 config.yaml）
 	md, err := config.GetDeviceByID(id)
 	if err != nil || md == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "设备配置不存在"})
+		respondError(c, http.StatusNotFound, "设备配置不存在")
 		return
 	}
 
 	// VoWiFi 开关已跟卡走、只存在于运行时投影。门禁读 worker 的有效策略；
 	// 无 worker 时跳过友好门禁，交由 RestartVoWiFi 报告底层错误。
 	if worker := s.pool.GetWorker(id); worker != nil && !worker.Config.VoWiFiEnabled {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "设备未开启 VoWiFi，无法重连"})
+		respondError(c, http.StatusBadRequest, "设备未开启 VoWiFi，无法重连")
 		return
 	}
 
 	if err := s.pool.RestartVoWiFi(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "VoWiFi 重连失败: " + err.Error()})
+		respondError(c, http.StatusInternalServerError, "VoWiFi 重连失败: "+err.Error())
 		return
 	}
 

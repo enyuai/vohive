@@ -42,7 +42,7 @@ func probeUpstreamProxyConfig(c *gin.Context, proxy db.UpstreamProxy) (upstreamp
 func (s *Server) handleListUpstreamProxies(c *gin.Context) {
 	proxies, err := db.ListUpstreamProxies()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	// 密码脱敏
@@ -56,16 +56,16 @@ func (s *Server) handleListUpstreamProxies(c *gin.Context) {
 func (s *Server) handleCreateUpstreamProxy(c *gin.Context) {
 	var req db.UpstreamProxy
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数解析失败: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "参数解析失败: "+err.Error())
 		return
 	}
 	req = normalizeUpstreamProxyPayload(nil, req)
 	if req.ID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "id 不能为空"})
+		respondError(c, http.StatusBadRequest, "id 不能为空")
 		return
 	}
 	if req.Addr == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "addr 不能为空"})
+		respondError(c, http.StatusBadRequest, "addr 不能为空")
 		return
 	}
 	result, probeErr := probeUpstreamProxyConfig(c, req)
@@ -78,7 +78,7 @@ func (s *Server) handleCreateUpstreamProxy(c *gin.Context) {
 		return
 	}
 	if err := db.UpsertUpstreamProxy(req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -93,22 +93,22 @@ func (s *Server) handleUpdateUpstreamProxy(c *gin.Context) {
 	id := upstreamProxyIDParam(c)
 	var req db.UpstreamProxy
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数解析失败: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "参数解析失败: "+err.Error())
 		return
 	}
 	existing, err := db.GetUpstreamProxyByID(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if existing == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "前置代理不存在"})
+		respondError(c, http.StatusNotFound, "前置代理不存在")
 		return
 	}
 	req.ID = id
 	req = normalizeUpstreamProxyPayload(existing, req)
 	if req.Addr == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "addr 不能为空"})
+		respondError(c, http.StatusBadRequest, "addr 不能为空")
 		return
 	}
 	result, probeErr := probeUpstreamProxyConfig(c, req)
@@ -121,7 +121,7 @@ func (s *Server) handleUpdateUpstreamProxy(c *gin.Context) {
 		return
 	}
 	if err := db.UpsertUpstreamProxy(req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -135,7 +135,7 @@ func (s *Server) handleUpdateUpstreamProxy(c *gin.Context) {
 func (s *Server) handleDeleteUpstreamProxy(c *gin.Context) {
 	id := upstreamProxyIDParam(c)
 	if err := db.DeleteUpstreamProxy(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "前置代理已删除"})
@@ -146,11 +146,11 @@ func (s *Server) handleProbeUpstreamProxy(c *gin.Context) {
 	id := upstreamProxyIDParam(c)
 	proxy, err := db.GetUpstreamProxyByID(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if proxy == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "前置代理不存在"})
+		respondError(c, http.StatusNotFound, "前置代理不存在")
 		return
 	}
 
@@ -208,7 +208,7 @@ func (s *Server) handleListUpstreamProxyCountries(c *gin.Context) {
 func (s *Server) handleListUpstreamProxyCountryRules(c *gin.Context) {
 	rules, err := db.ListUpstreamProxyCountryRules()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	out := make([]upstreamProxyCountryRuleResponse, 0, len(rules))
@@ -225,7 +225,7 @@ func (s *Server) handleUpsertUpstreamProxyCountryRule(c *gin.Context) {
 	}
 	countryCode := upstreamproxy.NormalizeCountryCode(countryCodeParam(c))
 	if _, ok := upstreamproxy.MCCsForCountryCode(countryCode); !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "国家代码不在 MCC/MNC 表中"})
+		respondError(c, http.StatusBadRequest, "国家代码不在 MCC/MNC 表中")
 		return
 	}
 	var req struct {
@@ -233,16 +233,16 @@ func (s *Server) handleUpsertUpstreamProxyCountryRule(c *gin.Context) {
 		Enabled         bool   `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "参数解析失败: " + err.Error()})
+		respondError(c, http.StatusBadRequest, "参数解析失败: "+err.Error())
 		return
 	}
 	proxy, err := db.GetUpstreamProxyByID(req.UpstreamProxyID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if proxy == nil {
-		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "前置代理不存在"})
+		respondError(c, http.StatusNotFound, "前置代理不存在")
 		return
 	}
 	rule := db.UpstreamProxyCountryRule{
@@ -251,7 +251,7 @@ func (s *Server) handleUpsertUpstreamProxyCountryRule(c *gin.Context) {
 		Enabled:         req.Enabled,
 	}
 	if err := db.UpsertUpstreamProxyCountryRule(rule); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	rule.UpstreamProxyID = proxy.ID
@@ -262,7 +262,7 @@ func (s *Server) handleUpsertUpstreamProxyCountryRule(c *gin.Context) {
 func (s *Server) handleDeleteUpstreamProxyCountryRule(c *gin.Context) {
 	countryCode := upstreamproxy.NormalizeCountryCode(countryCodeParam(c))
 	if err := db.DeleteUpstreamProxyCountryRule(countryCode); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
