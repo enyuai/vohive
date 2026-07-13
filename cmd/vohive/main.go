@@ -43,10 +43,12 @@ func main() {
 	cfg := config.GetConfig()
 
 	// 2. 初始化日志
-	logger.Setup(logger.LogConfig{
+	if err := logger.Setup(logger.LogConfig{
 		Debug:    cfg.Server.Debug,
 		Filename: "logs/app.log",
-	})
+	}); err != nil {
+		logger.Warn("日志文件初始化失败，已回退控制台输出", "err", err)
+	}
 	// 将内置 slog 重定向到已就绪的系统日志框架
 	slog.SetDefault(slog.New(logger.NewSlogHandler(logger.ZapLogger())))
 	logger.Info("VoHive 模组管理器启动中...")
@@ -157,7 +159,9 @@ func main() {
 	}
 
 	// 5. 启动工作器 (代理, 短信, 健康检查)
-	_ = pool.StartAll()
+	if err := pool.StartAll(); err != nil {
+		logger.Error("启动设备池失败", "err", err)
+	}
 
 	trafficSampler := traffic.New(traffic.Options{Pool: pool, Mgr: proxyMgr})
 	trafficSampler.Start()
@@ -244,7 +248,9 @@ func main() {
 		}
 
 		if notifyMgr != nil {
-			notifyMgr.Close()
+			if err := notifyMgr.Close(); err != nil {
+				logger.Error("关闭通知渠道时出错", "err", err)
+			}
 		}
 
 		trafficSampler.Stop()

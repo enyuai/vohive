@@ -144,7 +144,11 @@ func updateDevicesInFile(path string, mutate func(*yaml.Node) (*yaml.Node, error
 		return fmt.Errorf("替换配置文件失败: %w", err)
 	}
 
-	_ = ReloadFromFile() // 触发配置重载到内存
+	if configPath != "" && filepath.Clean(configPath) == filepath.Clean(path) {
+		if err := ReloadFromFile(); err != nil {
+			return fmt.Errorf("配置文件已更新，但热加载到内存失败: %w", err)
+		}
+	}
 	return nil
 }
 

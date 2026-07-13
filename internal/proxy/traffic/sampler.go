@@ -166,30 +166,40 @@ func (s *Sampler) sample(periodStart time.Time) {
 	now := periodStart.Add(time.Minute)
 	if now.Minute() == 0 {
 		prevHour := now.Truncate(time.Hour).Add(-time.Hour)
-		_ = db.RollupToHour(prevHour)
+		if err := db.RollupToHour(prevHour); err != nil {
+			logger.Warn("聚合流量小时桶失败", "period_start", prevHour, "err", err)
+		}
 	}
 	if now.Hour() == 0 && now.Minute() == 0 {
 		prevDay := now.Truncate(24 * time.Hour).Add(-24 * time.Hour)
-		_ = db.RollupToDay(prevDay)
+		if err := db.RollupToDay(prevDay); err != nil {
+			logger.Warn("聚合流量日桶失败", "period_start", prevDay, "err", err)
+		}
 	}
 	if now.Weekday() == time.Monday && now.Hour() == 0 && now.Minute() == 0 {
 		weekStart := startOfWeek(now).Add(-7 * 24 * time.Hour)
-		_ = db.RollupToWeek(weekStart)
+		if err := db.RollupToWeek(weekStart); err != nil {
+			logger.Warn("聚合流量周桶失败", "period_start", weekStart, "err", err)
+		}
 	}
 	if now.Day() == 1 && now.Hour() == 0 && now.Minute() == 0 {
 		monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -1, 0)
-		_ = db.RollupToMonth(monthStart)
+		if err := db.RollupToMonth(monthStart); err != nil {
+			logger.Warn("聚合流量月桶失败", "period_start", monthStart, "err", err)
+		}
 	}
 
 	if now.Minute() == 0 {
-		_ = db.CleanupBefore(
+		if err := db.CleanupBefore(
 			now,
 			24*time.Hour,
 			7*24*time.Hour,
 			31*24*time.Hour,
 			12*7*24*time.Hour,
 			24*31*24*time.Hour,
-		)
+		); err != nil {
+			logger.Warn("清理过期流量桶失败", "before", now, "err", err)
+		}
 	}
 }
 

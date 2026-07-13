@@ -57,7 +57,10 @@ func TestAddDeviceInFileDoesNotPersistRuntimePaths(t *testing.T) {
 	if err := AddDeviceInFile(path, dev); err != nil {
 		t.Fatalf("AddDeviceInFile() error = %v", err)
 	}
-	got, _ := Load(path)
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
 	d := got.Devices[0]
 	if d.ModemIMEI != "861234567890123" || d.DeviceBackend != "mbim" {
 		t.Fatalf("identity/intent lost: %+v", d)
